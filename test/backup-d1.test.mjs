@@ -172,10 +172,11 @@ test('the whole program, as systemd runs it, against a fake Cloudflare', { skip:
     writeFileSync(join(dir, 'k'), key.stdout, { mode: 0o600 });
     writeFileSync(join(dir, 'token'), 'TOKEN\n');
     writeFileSync(join(dir, 'fake.mjs'), `
-      globalThis.fetch = async (url) => {
+      globalThis.fetch = async (url, init = {}) => {
+        url = String(url);
         if (url.includes('/export')) return new Response(${JSON.stringify(JSON.stringify({ success: true, result: DONE }))});
         if (url.startsWith('https://signed.test/')) return new Response(${JSON.stringify(DUMP)});
-        if (url === 'https://kuma.test/push') { console.log('PINGED'); return new Response('ok'); }
+        if (url.startsWith('https://kuma.test/')) { console.log('PINGED', init.method, url); return new Response('ok'); }
         throw new Error('unexpected request');
       };`);
     const go = (extra) => spawnSync(process.execPath,
@@ -185,7 +186,8 @@ test('the whole program, as systemd runs it, against a fake Cloudflare', { skip:
         BACKUP_DEST: join(dir, 'out'), BACKUP_PING_URL: 'https://kuma.test/push', ...extra } });
     const good = go({});
     assert.equal(good.status, 0, good.stderr);
-    assert.match(good.stdout, /PINGED/);
+    // POST: a proxy in front of the monitor may answer a GET from its cache, and the ping never arrives.
+    assert.match(good.stdout, /PINGED POST https:\/\/kuma\.test\/push\?status=up&msg=OK\n/);
     assert.doesNotMatch(good.stdout + good.stderr, /TOKEN|SECRETSIG|client-a/);
     const [name] = readdirSync(join(dir, 'out'));
     assert.equal(spawnSync('age', ['-d', '-i', join(dir, 'k'), join(dir, 'out', name)]).stdout.toString(), DUMP);

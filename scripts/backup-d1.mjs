@@ -146,7 +146,11 @@ async function main() {
     dest: rcloneDest(need('BACKUP_DEST')),
     ping: async () => {
       if (!pingUrl) return console.log('no BACKUP_PING_URL: nobody will notice if this stops running');
-      const res = await fetch(pingUrl, { signal: AbortSignal.timeout(NET_TIMEOUT) });
+      const url = new URL(pingUrl);
+      url.searchParams.set('status', 'up');
+      url.searchParams.set('msg', 'OK');
+      // POST, not GET: a proxy in front of the monitor may answer a GET from its cache.
+      const res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(NET_TIMEOUT) });
       if (!res.ok) throw new Error(`backup stored, but the ping failed: HTTP ${res.status}`);
     },
   });
