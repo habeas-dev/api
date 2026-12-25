@@ -1,0 +1,14 @@
+# Weekly encrypted backup of the D1 database (scripts/backup-d1.mjs). Setup: README.md → Backups.
+# By hand: systemctl --user start habeas-api-backup.service; journalctl --user -u habeas-api-backup
+[Unit]
+Description=Habeas API: encrypted D1 backup
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=BACKUP_TOKEN_FILE=%h/.config/habeas-api-backup/cf-token
+EnvironmentFile=%h/.config/habeas-api-backup/env
+ExecStart=/usr/bin/node %h/proyectos/habeas/api-repo/scripts/backup-d1.mjs
+UMask=0077
+Nice=10
+TimeoutStartSec=20min

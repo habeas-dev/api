@@ -1,0 +1,11 @@
+# Sundays at 05:10 local time. Persistent: if the machine was off, it runs when it comes back.
+[Unit]
+Description=Habeas API: weekly D1 backup
+
+[Timer]
+OnCalendar=Sun *-*-* 05:10:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

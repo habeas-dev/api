@@ -46,6 +46,8 @@ src/store-d1.mjs      D1 (SQLite) store
 src/store-memory.mjs  in-memory store (tests / local)
 schema.sql            D1 tables
 test/handler.test.mjs node:test suite (in-memory store)
+scripts/backup-d1.mjs weekly encrypted backup (see Backups)
+deploy/backup/        systemd user units for it
 wrangler.toml         Worker + D1 binding + api.habeas.dev route
 ```
 
@@ -75,3 +77,41 @@ The extension reads `https://api.habeas.dev` (`extension/src/registry/client.js`
 CI runs the tests on every push/PR. To auto-deploy on merge to `main`, add repo secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets). Without them the deploy
 step is skipped, not failed.
+
+## Backups
+
+D1's own Time Travel reaches back 7 days on the free plan and lives in the same account. On top of it,
+`scripts/backup-d1.mjs` makes a weekly encrypted copy elsewhere: export, restore in memory and count,
+encrypt with [age](https://age-encryption.org), store with rclone, delete copies older than 12 weeks, ping
+the monitor. A failure at any step deletes nothing and sends no ping. The plaintext never touches the disk.
+
+Needs Node 22.13 or later, `age` and `rclone`. Two things to know:
+
+- Cloudflare documents exporting as needing **D1 → Edit**; there is no documented read-only option. Treat the token accordingly.
+- D1 answers no queries while an export runs, so the API stalls briefly.
+
+Setup, on the machine that runs it:
+
+1. `age-keygen` on a trusted machine. The **private** key goes to a password manager and nowhere else:
+   without it no backup can be opened. Only the public key (`age1…`) goes on the backup machine.
+2. `~/.config/habeas-api-backup/` (mode 700) with `cf-token` (mode 600, the Cloudflare token) and `env`:
+   ```
+   BACKUP_AGE_RECIPIENT=age1...
+   BACKUP_DEST=dropbox:Backups/habeas-api
+   BACKUP_PING_URL=https://...
+   ```
+3. Link and start the timer (`loginctl enable-linger` if nobody stays logged in):
+   ```
+   ln -sf "$PWD"/deploy/backup/habeas-api-backup.{service,timer} ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user start habeas-api-backup.service      # a first run, by hand
+   systemctl --user enable --now habeas-api-backup.timer
+   ```
+
+Restore into a NEW database, check it, and only then point the Worker at it:
+
+```
+age -d -i key.txt habeas-api-YYYY-MM-DD.sql.age > dump.sql
+npx wrangler d1 create habeas-api-restored
+npx wrangler d1 execute habeas-api-restored --remote --file=dump.sql
+```
